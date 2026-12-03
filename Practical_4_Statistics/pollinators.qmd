@@ -1,0 +1,503 @@
+---
+title: "pollinators"
+---
+```{r}
+library(tidyverse)
+library(gt)
+set.seed(42)
+```
+```{r}
+insect_counts <- read_csv("data/insect_counts.csv")
+flower_counts <- read_csv("data/flower_counts.csv")
+site_metadata <- read_csv("data/site_metadata.csv")
+```
+```{r}
+ppg <- tibble(
+  name = c("Blossom", "Buttercup", "Bubbles"),
+  height = c(60, 62, 58)
+)
+
+gt(ppg)
+```
+```{r}
+by_height <- ppg |>
+  arrange(height)
+gt(by_height)
+```
+```{r}
+by_height_r <- ppg |>
+  arrange(desc(height))
+gt(by_height_r)
+```
+```{r}
+site_count <- nrow(site_metadata)
+print(site_count)
+```
+```{r}
+total_insect_obs <- insect_counts |>
+  pull(n_observed) |>
+  sum()
+print(total_insect_obs)
+```
+```{r}
+insect_totals <- insect_counts |>
+  group_by(species) |>
+  summarise(n_obs = sum(n_observed))
+
+insect_totals <- insect_totals |>
+  arrange(desc(n_obs))
+
+gt(head(insect_totals))
+```
+```{r}
+site_metadata_exp <- site_metadata |>
+  mutate(Is_England = country == "England")
+gt(head(site_metadata_exp))
+```
+```{r}
+# Fixed value
+site_metadata_exp <- site_metadata_exp |>
+  mutate(new_col_2 = "hello")
+
+gt(head(site_metadata_exp))
+```
+```{r}
+ht_counts <- insect_counts |>
+  filter(species == "Halictus tumulorum")
+gt(head(ht_counts))
+```
+```{r}
+ht_df <- ht_counts |>
+  mutate(detected = n_observed > 0)
+```
+```{r}
+ht_df <- ht_df |>
+  inner_join(site_metadata)
+
+gt(head(ht_df))
+```
+```{r}
+write_csv(ht_df, "output/ht_df.csv")
+```
+```{r}
+ht_temp_df <- ht_df |>
+  select(x1km_square, detected, min_temp_coldest_month)
+```
+```{r}
+gt(head(ht_temp_df))
+```
+```{r}
+ht_temp_summ <- ht_temp_df |>
+  group_by(detected) |>
+  summarise(
+    mean = mean(min_temp_coldest_month),
+    sd = sd(min_temp_coldest_month),
+    count = n()
+  )
+
+# Separate present and absent sites
+present <- ht_temp_summ |>
+  filter(detected == TRUE)
+
+absent <- ht_temp_summ |>
+  filter(detected == FALSE)
+
+gt(ht_temp_summ)
+```
+```{r}
+gt(present)
+```
+```{r}
+gt(absent)
+```
+```{r}
+ggplot(
+  ht_df,
+  aes(x = detected, y = min_temp_coldest_month, fill = detected)
+) +
+  geom_boxplot() +
+  ggtitle("Minimum Temperature with and without H. tumulorum - Observed") +
+  xlab("Presence of H. tumulorum") +
+  ylab("Minimum temperature (°C)") +
+  theme_minimal()
+```
+```{r}
+ttest_ht_temp <- t.test(min_temp_coldest_month ~ detected,
+  data = ht_temp_df,
+  var.equal = TRUE
+)
+print(ttest_ht_temp)
+```
+```{r}
+gt(ht_temp_summ |> select(detected, mean))
+```
+```{r}
+diff <- pull(present, mean) - pull(absent, mean)
+print(diff)
+```
+```{r}
+lm_ht <- lm(min_temp_coldest_month ~ detected,
+  data = ht_temp_df
+)
+```
+```{r}
+summ_lm_ht <- summary(lm_ht)
+print(summ_lm_ht)
+```
+```{r}
+ci <- confint(lm_ht)
+print(ci)
+```
+```{r}
+anova_lm <- anova(lm_ht)
+anova_lm
+```
+```{r}
+SS_model <- anova_lm["detected", "Sum Sq"]
+SS_res <- anova_lm["Residuals", "Sum Sq"]
+
+prop_var <- SS_model / (SS_res + SS_model)
+print(prop_var)
+```
+```{r}
+print(summary(lm_ht))
+```
+```{r}
+ggplot(
+  site_metadata,
+  aes(
+    x = dominant_family, y = mean_insect_mass,
+    fill = dominant_family
+  )
+) +
+  geom_boxplot() +
+  ggtitle("Mean insect mass at sites dominated by different insect families - Observed") +
+  xlab("Insect Family") +
+  ylab("Mean insect mass (g)") +
+  theme_minimal()
+```
+```{r}
+lm_mass_domfam <- lm(mean_insect_mass ~ dominant_family, data = site_metadata)
+summary(lm_mass_domfam)
+```
+```{r}
+anova_mass_domfam <- anova(lm_mass_domfam)
+print(anova_mass_domfam)
+```
+```{r}
+data_wide <- site_metadata_exp |>
+  select(x1km_square, dominant_family, broad_habitat, mean_insect_mass)
+```
+
+```{r}
+print(data_wide)
+```
+```{r}
+data_long <- data_wide |>
+  pivot_longer(cols = c(dominant_family, broad_habitat),
+               names_to = "variable",
+               values_to = "value")
+```
+```{r}
+# Take the relevant columns from the data frame
+domfam_habitat_sel <- site_metadata |>
+  select(x1km_square, dominant_family, broad_habitat, mean_insect_mass)
+
+# Pivot to long format
+domfam_habitat_long <- domfam_habitat_sel |>
+  pivot_longer(
+    c(
+      dominant_family,
+      broad_habitat
+    ),
+    names_to = "variable",
+    values_to = "value"
+  )
+
+# Plot the boxplot
+ggplot(
+  domfam_habitat_long,
+  aes(x = value, y = mean_insect_mass, fill = variable)
+) +
+  geom_boxplot() +
+  facet_wrap(~variable, scales = "free_x") +
+  coord_flip() +
+  ggtitle("Insect mass by dominant family or broad habitat type - Observed") +
+  xlab("Category") +
+  ylab("Mean insect mass (g)") +
+  theme_minimal()
+```
+```{r}
+lm_domfam_habitat_mass <- lm(mean_insect_mass ~ dominant_family + broad_habitat, data = site_metadata)
+```
+```{r}
+anova_domfam_habitat_mass <- anova(lm_domfam_habitat_mass)
+print(anova_domfam_habitat_mass)
+```
+```{r}
+# Fit the model
+mass_fam_flower_lm <- lm(mean_insect_mass ~ dominant_family * dominant_flower_order,
+  data = site_metadata
+)
+# Run the ANOVA
+mass_fam_flower_anova <- anova(mass_fam_flower_lm)
+
+print(mass_fam_flower_anova)
+```
+```{r}
+lm_temp_prec <- lm(annual_total_prec ~ annual_mean_temp, data = site_metadata)
+summ_lm_temp_prec <- summary(lm_temp_prec)
+print(summ_lm_temp_prec)
+```
+```{r}
+site_metadata_cent <- site_metadata |>
+  mutate(
+    annual_mean_temp_cent = annual_mean_temp - mean(annual_mean_temp),
+    elevation_cent = elevation - mean(elevation)
+  )
+```
+```{r}
+site_metadata_cent_long <- site_metadata_cent |>
+  select(annual_mean_temp_cent, annual_mean_temp,
+         elevation_cent, elevation) |>
+  pivot_longer(
+    cols = everything(),
+    names_to = "variable",
+    values_to = "value"
+  )
+
+ggplot(
+  site_metadata_cent_long,
+  aes(x = value)
+) +
+  geom_histogram(bins = 20) +
+  facet_wrap(~variable, scales = "free_x") +
+  ggtitle("Annual Mean Temperature and Elevation -\bBefore and After Centering") +
+  xlab("Measurement") +
+  ylab("Number of sites") +
+  theme_minimal()
+```
+```{r}
+# Extract relevant columns and convert to long format
+elev_temp_long <- site_metadata |>
+  select(
+    x1km_square, annual_total_prec,
+    annual_mean_temp, elevation
+  ) |>
+  pivot_longer(
+    c(
+      annual_mean_temp,
+      elevation
+    ),
+    names_to = "variable",
+    values_to = "value"
+  )
+
+# Plot
+ggplot(
+  elev_temp_long,
+  aes(
+    x = value,
+    y = annual_total_prec
+  )
+) +
+  geom_point() +
+  facet_wrap(~variable, scales = "free_x") +
+  geom_smooth(method = "lm") +
+  ggtitle("Annual mean temperature or elevation vs annual total precipitation - Observed") +
+  xlab("Measurement") +
+  ylab("Annual total precipitation (mm)") +
+  theme_minimal()
+```
+```{r}
+# Extract relevant columns and convert to long format
+elev_temp_long <- site_metadata |>
+  select(
+    x1km_square, annual_total_prec,
+    annual_mean_temp, elevation
+  ) |>
+  pivot_longer(
+    c(
+      annual_mean_temp,
+      elevation
+    ),
+    names_to = "variable",
+    values_to = "value"
+  )
+
+# Plot
+ggplot(
+  elev_temp_long,
+  aes(
+    x = value,
+    y = annual_total_prec
+  )
+) +
+  geom_point() +
+  facet_wrap(~variable, scales = "free_x") +
+  geom_smooth(method = "lm") +
+  ggtitle("Annual mean temperature or elevation vs annual total precipitation - Observed") +
+  xlab("Measurement") +
+  ylab("Annual total precipitation (mm)") +
+  theme_minimal()
+```
+```{r}
+lm_elev_temp <- lm(annual_total_prec ~ annual_mean_temp_cent * elevation_cent, data = site_metadata_cent)
+summ_lm_elev_temp <- summary(lm_elev_temp)
+print(summ_lm_elev_temp)
+```
+```{r}
+country_habitat_counts <- site_metadata |>
+  count(land_cover, country)
+
+gt(country_habitat_counts)
+```
+```{r}
+ggplot(
+  country_habitat_counts,
+  aes(x = country, y = n, fill = land_cover)
+) +
+  geom_col() +
+  ggtitle("Land cover by country - Observed") +
+  xlab("Country") +
+  ylab("Number of sites") +
+  theme_minimal()
+```
+```{r}
+cont_table_country_habitat <- xtabs(
+  ~ country + land_cover,
+  data = site_metadata
+)
+print(cont_table_country_habitat)
+```
+```{r}
+chisq_country_habitat <- chisq.test(cont_table_country_habitat)
+print(chisq_country_habitat)
+```
+```{r}
+print(chisq_country_habitat$expected)
+```
+```{r}
+sites_apidae_syrphidae <- site_metadata |>
+  filter(dominant_family %in% c("Apidae", "Syrphidae"))
+country_family_counts <- sites_apidae_syrphidae |>
+  count(country, dominant_family)
+```
+```{r}
+gg <- ggplot(country_family_counts, aes(x = country, y = n, fill = dominant_family)) +
+  geom_col() +
+  ggtitle("N sites dominated by Syrphidae or Apidae by country") +
+  xlab("Site Country") +
+  ylab("Number of Sites") +
+  theme_minimal()
+print(gg)
+```
+
+```{r}
+cont_table <- xtabs(
+  ~ country + dominant_family,
+  data = sites_apidae_syrphidae
+)
+print(cont_table)
+```
+```{r}
+cs <- chisq.test(cont_table)
+print(cs)
+```
+```{r}
+biomass_tp <- site_metadata |>
+  select(total_insect_biomass, annual_mean_temp, annual_total_prec) |>
+  pivot_longer(
+    c(annual_mean_temp, annual_total_prec),
+    names_to = "variable",
+    values_to = "measurement"
+  )
+```
+
+```{r}
+ggplot(biomass_tp, aes(
+  x = measurement,
+  y = total_insect_biomass
+)) +
+  geom_point() +
+  geom_smooth(method = "lm") +
+  facet_wrap(~variable, scales = "free_x") +
+  ggtitle("Relationship between Insect Biomass and Temperature / Precipitation") +
+  xlab("Measurement") +
+  ylab("Total insect biomass (g)") +
+  theme_minimal()
+```
+```{r}
+lm_biomass_tp <- lm(total_insect_biomass ~ annual_mean_temp + annual_total_prec, data = site_metadata)
+lm_biomass_tp_summary <- summary(lm_biomass_tp)
+print(lm_biomass_tp_summary)
+```
+```{r}
+ggplot(
+  site_metadata,
+  aes(x = elevation, y = temp_annual_range)
+) +
+  geom_point() +
+  geom_smooth(method = "lm") +
+  ggtitle("Relationship between Elevation and Annual Temperature Range") +
+  xlab("Elevation (m)") +
+  ylab("Annual temperature range (°C)") +
+  theme_minimal()
+```
+```{r}
+temp_elev <- lm(temp_annual_range ~ elevation, data = site_metadata)
+temp_elev_summ <- summary(temp_elev)
+print(temp_elev_summ)
+```
+```{r}
+ht_df <- read_csv("data/ht_df.csv")
+
+gt(head(ht_df))
+```
+```{r}
+ht_lm <- lm(
+  min_temp_coldest_month ~ detected,
+  data = ht_df,
+)
+```
+```{r}
+new_expl <- tibble(detected = TRUE)
+
+pred <- predict(
+  ht_lm,
+  newdata = new_expl,
+  interval = "confidence"
+)
+
+print(pred)
+```
+```{r}
+pred_ht <- rnorm(1000, pred[1, "fit"], sigma(ht_lm))
+
+df_ht <- tibble(data = pred_ht)
+
+ggplot(
+  df_ht,
+  aes(x = data)
+) +
+  geom_histogram(bins = 30) +
+  ggtitle("Predicted minimum temperature at sites with H. tumulorum present - Simulated") +
+  xlab("Minimum temperature of coldest month (°C)") +
+  ylab("Number of simulations") +
+  theme_minimal()
+```
+```{r}
+lm_temp_prec <- lm(annual_total_prec ~ annual_mean_temp,
+  data = site_metadata
+)
+```
+```{r}
+df_unknown <- tibble(annual_mean_temp = 10)
+
+pred_lm <- predict(lm_temp_prec,
+  newdata = df_unknown,
+  interval = "confidence"
+)
+
+print(pred_lm)
+```
